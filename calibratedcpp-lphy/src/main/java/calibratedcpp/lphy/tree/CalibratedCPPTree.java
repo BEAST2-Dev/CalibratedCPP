@@ -15,7 +15,7 @@ import java.util.Map;
 import static calibratedcpp.lphy.tree.CPPUtils.CDF;
 import static calibratedcpp.lphy.tree.CPPUtils.getBD;
 import static calibratedcpp.lphy.tree.CPPUtils.sampleTimes;
-import static calibratedcpp.lphy.tree.CPPUtils.simRandomStem;
+import static calibratedcpp.lphy.tree.CPPUtils.inverseCDF;
 
 /**
  * Constant-rate calibrated CPP: node ages come from the birth-death law with
@@ -115,8 +115,9 @@ public class CalibratedCPPTree extends AbstractCalibratedCPPTree {
     }
 
     @Override
-    protected double sampleStemAge(double greaterThan, int nTaxa) {
-        return simRandomStem(resolvedBirthRate, resolvedDeathRate, greaterThan, nTaxa);
+    protected double invertCDF(double p) {
+        double t = inverseCDF(resolvedBirthRate, resolvedDeathRate, getSamplingProb().value().doubleValue(), p);
+        return Double.isNaN(t) ? Double.POSITIVE_INFINITY : t;   // p above lim Q(t) when subcritical
     }
 
     @Override

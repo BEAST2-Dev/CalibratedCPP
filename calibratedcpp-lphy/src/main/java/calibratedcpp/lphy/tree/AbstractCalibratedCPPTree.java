@@ -86,7 +86,7 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
     /**
      * Sample a stem/origin age older than greaterThan for nTaxa taxa. The origin has
      * CDF Q(t)^nTaxa (the max of nTaxa i.i.d. node ages), left-truncated at greaterThan.
-     * Derived from {@link #cdf}; constant-rate subclasses override with a closed form.
+     * Derived from {@link #cdf}.
      *
      * <p>Only well defined when Q saturates (lim Q(t) = 1, a supercritical process). For a critical or
      * subcritical process lim Q(t) &lt; 1, so a node age — and hence the max of n — is infinite with
@@ -94,15 +94,43 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
      * than let that propagate to NaN branch lengths, fail with guidance to condition on an explicit origin.
      */
     protected double sampleStemAge(double greaterThan, int nTaxa) {
-        double qaN = Math.pow(cdf(greaterThan), nTaxa);
-        double p = qaN + random.nextDouble() * (1.0 - qaN);
-        double stem = invertCDF(Math.pow(p, 1.0 / nTaxa));
+        double stem = maxNodeAge(greaterThan, nTaxa);
         if (!Double.isFinite(stem)) {
             throw new RuntimeException("Cannot sample a finite origin: the node-age CDF does not saturate "
                     + "(lim Q(t) < 1 — a critical or subcritical process, where lambda <= mu). Condition the "
                     + "tree by supplying stemAge or rootAge.");
         }
         return stem;
+    }
+
+    /** Maximum of n i.i.d. node ages given that it exceeds greaterThan; not finite if Q does not reach 1. */
+    private double maxNodeAge(double greaterThan, int n) {
+        double qaN = Math.pow(cdf(greaterThan), n);
+        double p = qaN + random.nextDouble() * (1.0 - qaN);
+        return invertCDF(Math.pow(p, 1.0 / n));
+    }
+
+    /**
+     * Sample the stem age given maximal clades of the given ages and m free lineages. Without clades the
+     * stem age has density n q(t) Q(t)^(n-1). Multiplying by the probability density of the clades given
+     * t leaves q(t) Q(t)^(N-1) Xi(p(t), m), where N = k + m. This is sampled exactly by rejection: the
+     * maximum of N node ages is proposed and Xi, which increases with t, is bounded by its limit.
+     */
+    private double sampleStemAge(double[] cladeAges, int m) {
+        double oldest = Arrays.stream(cladeAges).max().orElse(0.0);
+        double logBound = CladeArrangement.logTotalWeight(logOlder(cladeAges, 0.0), m, false);
+        for (int i = 0; i < 100_000; i++) {
+            double stem = maxNodeAge(oldest, cladeAges.length + m);
+            if (!Double.isFinite(stem) || stem <= oldest) continue;
+            double logWeight = CladeArrangement.logTotalWeight(logOlder(cladeAges, logCDF(stem)), m, false);
+            if (Math.log(random.nextDouble()) < logWeight - logBound) return stem;
+        }
+        throw new RuntimeException("The stem age cannot be sampled because of the bad parameter combination. Please provide a stemAge.");
+    }
+
+    /** log(1 - Q(x)/Q(t)) for each age x: the probability that a node age below t is older than x. */
+    private double[] logOlder(double[] ages, double logQt) {
+        return Arrays.stream(ages).map(x -> Math.log(Math.max(0.0, -Math.expm1(logCDF(x) - logQt)))).toArray();
     }
 
     /**
@@ -313,6 +341,7 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
         cladeCalibrations.sort((c1, c2) -> Double.compare(c2.getAge(), c1.getAge()));
 
         // if root calibration is already in clade calibration
+        rootConditioned = false;
         if (cladeCalibrations.getFirst().getTaxa().length == n) {
             rootConditioned = true;
             rootAgeValue = cladeCalibrations.getFirst().getAge();
@@ -343,6 +372,7 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
         // calculate the number of nodes
         // m = non-clade tips + clade roots
         int m = n - cladeSizes + maximalCalibrations.size();
+        double[] cladeAges = maximalCalibrations.stream().mapToDouble(Calibration::getAge).toArray();
 
         /* initialise the lists
             times : holding the times of internal nodes, the first element is root or stem age
@@ -360,25 +390,13 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
             if (getStemAge() != null) {
                 conditionAge = getStemAge().value().doubleValue();
             } else {
-                int idx = 0;
-                while (Double.isNaN(conditionAge) || Double.isInfinite(conditionAge) || conditionAge == 0.0) {
-                    conditionAge = sampleStemAge(maximalCalibrations.getFirst().getAge(), n);
-                    idx++;
-                    if (idx > 200) {
-                        throw new RuntimeException("The stem age cannot be sampled because of the bad parameter combination. Please provide a stemAge.");
-                    }
-                }
+                conditionAge = sampleStemAge(cladeAges, m - cladeAges.length);
             }
         }
 
         // step4: arrange the maximal clades among the free lineages and place the root, then build the clades
-        double[] logP = new double[maximalCalibrations.size()];
-        for (int i = 0; i < logP.length; i++) {
-            // p_i = 1 - Q(x_i)/Q(t): a node age below the condition age exceeds the clade age
-            double logRatio = logCDF(maximalCalibrations.get(i).getAge()) - logCDF(conditionAge);
-            logP[i] = Math.log(Math.max(0.0, -Math.expm1(logRatio)));
-        }
-        CladeArrangement arrangement = CladeArrangement.sample(logP, m - logP.length, rootConditioned, random);
+        CladeArrangement arrangement = CladeArrangement.sample(
+                logOlder(cladeAges, logCDF(conditionAge)), m - cladeAges.length, rootConditioned, random);
 
         nameList = new ArrayList<>(n);
         usedNames = new HashSet<>();

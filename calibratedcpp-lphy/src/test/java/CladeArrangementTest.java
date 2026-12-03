@@ -51,9 +51,11 @@ public class CladeArrangementTest {
         enumerate(new int[p.length + m], 0, new boolean[p.length], m, p, root, weights);
         double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
 
+        double[] logP = Arrays.stream(p).map(Math::log).toArray();
+        assertEquals(Math.log(total), CladeArrangement.logTotalWeight(logP, m, root), 1e-12);
+
         int reps = 200_000;
         Well19937c random = new Well19937c(42);
-        double[] logP = Arrays.stream(p).map(Math::log).toArray();
         Map<String, Integer> counts = new HashMap<>();
         for (int i = 0; i < reps; i++) {
             CladeArrangement a = CladeArrangement.sample(logP, m, root, random);

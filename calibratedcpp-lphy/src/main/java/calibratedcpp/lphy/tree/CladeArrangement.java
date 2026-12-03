@@ -3,6 +3,7 @@ package calibratedcpp.lphy.tree;
 import org.apache.commons.math3.random.RandomGenerator;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -25,13 +26,16 @@ import java.util.List;
  * </pre>
  * and f_0(c) = C(m-1, c-1). The root adds a flag recording whether it has been placed. The steps are
  * drawn backwards from a single component and then replayed forwards; the cost is O(k^2 + m).
+ * {@link #logTotalWeight} returns log Xi or log Phi itself in O(k^2).
+ *
+ * <p>{@code calibratedcpp.CladeArrangement} in the BEAST module is a copy using BEAST's RNG; keep them in step.
  */
 public final class CladeArrangement {
 
     /** Marks a free lineage in {@link #slots}. */
     public static final int FREE = -1;
 
-    /** Stands in for log p when p underflows to zero, i.e. the node-age CDF has saturated. */
+    /** Stands in for log p when sampling with p = 0, i.e. the node-age CDF has saturated. */
     private static final double MIN_LOG_P = Math.log(Double.MIN_VALUE);
 
     private static final int NEW = 0, EXTEND = 1, EXTEND_ROOT = 2, JOIN = 3, JOIN_ROOT = 4;
@@ -58,28 +62,10 @@ public final class CladeArrangement {
             throw new IllegalArgumentException("Too few lineages to arrange: " + k + " clades, " + m + " free.");
         }
 
-        // youngest clade (largest p) first
-        List<Integer> order = new ArrayList<>(k);
-        for (int i = 0; i < k; i++) order.add(i);
-        order.sort((a, b) -> Double.compare(logP[b], logP[a]));
-        double[] lp = new double[k];
-        for (int i = 0; i < k; i++) lp[i] = Math.max(logP[order.get(i)], MIN_LOG_P);
-
-        // f[i][c][r]: log total weight with i clades inserted, c components, root placed (r = 1) or not
-        double[][][] f = new double[k + 1][k + 3][2];
-        for (double[][] fi : f) for (double[] fic : fi) fic[0] = fic[1] = Double.NEGATIVE_INFINITY;
-        if (m == 0) f[0][0][0] = 0.0;
-        double logBinomial = 0.0;                                       // log C(m-1, c-1)
-        for (int c = 1; c <= Math.min(m, k + 1); c++) {
-            f[0][c][0] = logBinomial;
-            f[0][c][1] = logBinomial + Math.log(m - c);                 // root inside a run of free lineages
-            logBinomial += Math.log(m - c) - Math.log(c);
-        }
-        for (int i = 1; i <= k; i++) {
-            for (int c = 1; c <= k + 1; c++) {
-                for (int r = 0; r < 2; r++) f[i][c][r] = logSum(steps(f[i - 1], c, r, lp[i - 1]));
-            }
-        }
+        Integer[] order = youngestFirst(logP);
+        double[] lp = sorted(logP, order);
+        Arrays.setAll(lp, i -> lp[i] == Double.NEGATIVE_INFINITY ? MIN_LOG_P : lp[i]);
+        double[][][] f = weights(lp, m, rootConditioned);
 
         // backwards: which step led to each state, starting from one component holding everything
         int c = 1;
@@ -118,7 +104,7 @@ public final class CladeArrangement {
             }
         }
         for (int i = 0; i < k; i++) {
-            Integer clade = order.get(i);
+            Integer clade = order[i];
             switch (step[i]) {
                 case NEW -> components.add(random.nextInt(components.size() + 1), new ArrayList<>(List.of(clade)));
                 case EXTEND, EXTEND_ROOT -> {
@@ -141,6 +127,58 @@ public final class CladeArrangement {
         int[] slots = new int[k + m];
         for (int j = 0; j < slots.length; j++) slots[j] = Math.max(items.get(j), FREE);
         return new CladeArrangement(slots, rootConditioned ? items.indexOf(rightOfRoot) : 0);
+    }
+
+    /**
+     * Log of the total weight of all arrangements: log Xi(p, m), or log Phi(p, m) when one of the
+     * boundaries is the root.
+     *
+     * @param logP            log p_i for each clade
+     * @param m               number of free lineages
+     * @param rootConditioned whether one of the boundaries is the root
+     */
+    public static double logTotalWeight(double[] logP, int m, boolean rootConditioned) {
+        double[][][] f = weights(sorted(logP, youngestFirst(logP)), m, rootConditioned);
+        return f[logP.length][1][rootConditioned ? 1 : 0];
+    }
+
+    /** Clade indices from youngest (largest p) to oldest. */
+    private static Integer[] youngestFirst(double[] logP) {
+        Integer[] order = new Integer[logP.length];
+        Arrays.setAll(order, i -> i);
+        Arrays.sort(order, (a, b) -> Double.compare(logP[b], logP[a]));
+        return order;
+    }
+
+    private static double[] sorted(double[] logP, Integer[] order) {
+        double[] lp = new double[logP.length];
+        Arrays.setAll(lp, i -> logP[order[i]]);
+        return lp;
+    }
+
+    /**
+     * f[i][c][r]: log total weight with i clades inserted, c components, and the root placed (r = 1) or
+     * not (r = 0). The k-i remaining clades can join at most k-i+1 components, so larger c are skipped.
+     */
+    private static double[][][] weights(double[] lp, int m, boolean rootConditioned) {
+        int k = lp.length;
+        double[][][] f = new double[k + 1][k + 3][2];
+        for (double[][] fi : f) for (double[] fic : fi) fic[0] = fic[1] = Double.NEGATIVE_INFINITY;
+        if (m == 0) f[0][0][0] = 0.0;
+        double logBinomial = 0.0;                                       // log C(m-1, c-1)
+        for (int c = 1; c <= Math.min(m, k + 1); c++) {
+            f[0][c][0] = logBinomial;
+            f[0][c][1] = logBinomial + Math.log(m - c);                 // root inside a run of free lineages
+            logBinomial += Math.log(m - c) - Math.log(c);
+        }
+        for (int i = 1; i <= k; i++) {
+            for (int c = 1; c <= k - i + 1; c++) {
+                for (int r = 0; r <= (rootConditioned ? 1 : 0); r++) {
+                    f[i][c][r] = logSum(steps(f[i - 1], c, r, lp[i - 1]));
+                }
+            }
+        }
+        return f;
     }
 
     /** Log weights of the steps into (c components, root flag r) when inserting a clade with log p = lp. */

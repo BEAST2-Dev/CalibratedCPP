@@ -323,17 +323,6 @@ public class CPPUtils {
         return result;
     }
 
-    // ****** tree methods ******
-
-    public static double simRandomStem(double birthRate, double deathRate, double greaterThan, int nTaxa){
-        double Q = Qdist(birthRate, deathRate, greaterThan, nTaxa);
-
-        double p = Math.random()*(1-Q) + Q;
-
-        double t = transform(p, birthRate, deathRate, nTaxa);
-        return t;
-    }
-
     // ****** clade methods ******
 
     public static List<Calibration> getNestedClades(Calibration clade, List<Calibration> cladeCalibrations) {
