@@ -11,11 +11,15 @@ import beast.base.inference.parameter.RealParameter;
 import beast.base.spec.domain.Real;
 import beast.base.spec.inference.parameter.RealScalarParam;
 import org.openjdk.jmh.annotations.*;
+import org.openjdk.jmh.results.RunResult;
+import org.openjdk.jmh.results.format.ResultFormatFactory;
 import org.openjdk.jmh.runner.Runner;
+import org.openjdk.jmh.runner.RunnerException;
 import org.openjdk.jmh.runner.options.Options;
 import org.openjdk.jmh.runner.options.OptionsBuilder;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
@@ -29,6 +33,9 @@ import org.openjdk.jmh.results.format.ResultFormatType;
 @Measurement(iterations = 5, time = 1) // 5 measurement iterations of 1 second each
 @Fork(1) // Run in a separate JVM process to ensure clean environment
 public class LikelihoodBenchmark {
+
+    /** Heled & Drummond takes minutes per evaluation with 6 cherries and is not set up beyond that. */
+    private static final int MAX_HELED_AND_DRUMMOND = 6;
 
     @Param({"10"})
     public int nCalibrations;
@@ -44,7 +51,6 @@ public class LikelihoodBenchmark {
     @Setup(Level.Trial)
     public void setup() {
         cpp = new CalibratedBirthDeathModel();
-        heled_and_drummond = new beast.base.evolution.speciation.CalibratedBirthDeathModel();
         calibrationsClades = new ArrayList<>();
         calibrationPoints = new ArrayList<>();
         tree = new TreeParser();
@@ -97,6 +103,9 @@ public class LikelihoodBenchmark {
                 "rho", rho,
                 "calibrations", calibrationsClades,
                 "conditionOnRoot", true);
+        if (nCalibrations > MAX_HELED_AND_DRUMMOND) return;
+
+        heled_and_drummond = new beast.base.evolution.speciation.CalibratedBirthDeathModel();
         heled_and_drummond.initByName("tree", tree,
                 "calibrations", calibrationPoints,
                 "birthRate", birthRateRP,
@@ -126,7 +135,7 @@ public class LikelihoodBenchmark {
     public double measureHeledAndDrummond() {
         // 1. Change the parameter slightly to invalidate the cache
         // We toggle between 2.0 and 2.0000001
-        double newVal = (cpp.birthRateInput.get().get() > 2.0) ? 2.0 : 2.0000001;
+        double newVal = (heled_and_drummond.birthRateInput.get().getValue() > 2.0) ? 2.0 : 2.0000001;
         heled_and_drummond.birthRateInput.get().setValue(newVal);
 
         // 2. Measure the calculation
@@ -141,22 +150,22 @@ public class LikelihoodBenchmark {
 
     // Standard main method to launch the benchmark
     public static void main(String[] args) throws Exception {
-        // -------------------------------------------------------------
-        // 3. GENERATE PARAMETERS PROGRAMMATICALLY
-        // -------------------------------------------------------------
-        // Create an array of strings: ["1", "2", "3", ... "50"]
-        String[] calibrationCounts = IntStream.rangeClosed(1, 6)
-                .mapToObj(String::valueOf)
-                .toArray(String[]::new);
+        // the tree has 64 cherries, so the last CPP run calibrates all of them
+        Collection<RunResult> results = new ArrayList<>(
+                run("measureCPP", 1, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32, 48, 64));
+        results.addAll(run("measureHeledAndDrummond",
+                IntStream.rangeClosed(1, MAX_HELED_AND_DRUMMOND).toArray()));
 
+        ResultFormatFactory.getInstance(ResultFormatType.CSV,
+                "validation/calibratedcpp/heled-and-drummond_validation_and_benchmark/benchmark_results.csv")
+                .writeOut(results);
+    }
+
+    private static Collection<RunResult> run(String benchmark, int... calibrationCounts) throws RunnerException {
         Options opt = new OptionsBuilder()
-                .include(LikelihoodBenchmark.class.getSimpleName())
-                // Pass the sequence 1..50 to the "nCalibrations" field
-                .param("nCalibrations", calibrationCounts)
-                .resultFormat(ResultFormatType.CSV)
-                .result("validation/calibratedcpp/heled-and-drummond_validation_and_benchmark/benchmark_results.csv")
+                .include(LikelihoodBenchmark.class.getSimpleName() + "." + benchmark)
+                .param("nCalibrations", IntStream.of(calibrationCounts).mapToObj(String::valueOf).toArray(String[]::new))
                 .build();
-
-        new Runner(opt).run();
+        return new Runner(opt).run();
     }
 }

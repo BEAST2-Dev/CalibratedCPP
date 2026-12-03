@@ -230,7 +230,7 @@ def make_figure_4leaf_combined(stem_data, root_data, stat_subset,
                    fontsize=7, frameon=False,
                    bbox_to_anchor=(0.5, 0.0))
 
-    # Place row titles in figure coordinates
+    # Place panel letters and row titles in figure coordinates
     for row, (row_title, _) in enumerate(row_info):
         pos0 = axes[row, 0].get_position()
         pos1 = axes[row, n - 1].get_position()
@@ -242,6 +242,12 @@ def make_figure_4leaf_combined(stem_data, root_data, stat_subset,
                  row_title,
                  fontsize=9, fontweight="bold",
                  va="bottom", ha="center")
+
+        # Panel letter: level with the row title, aligned with the y-axis labels
+        fig.text(0.048, y_top + 0.01,
+                 "AB"[row],
+                 fontsize=12, fontweight="bold",
+                 va="bottom", ha="left")
 
     return fig
 

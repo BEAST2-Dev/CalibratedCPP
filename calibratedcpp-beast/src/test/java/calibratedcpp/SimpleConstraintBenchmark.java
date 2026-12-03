@@ -115,6 +115,7 @@ public class SimpleConstraintBenchmark {
                     fileName.replace(".newick", ""),
                     String.valueOf(result.numTaxa),
                     String.valueOf(result.numCalibrations),
+                    String.valueOf(result.cladeTaxa),
                     String.valueOf(result.complexity),
                     String.format("%.1f", result.meanTimeUs),
                     String.format("%.1f", result.minTimeUs),
@@ -132,7 +133,7 @@ public class SimpleConstraintBenchmark {
 
                 results.add(new String[] {
                     fileName.replace(".newick", ""),
-                    "", "", "", "", "", "", "", "", "",
+                    "", "", "", "", "", "", "", "", "", "",
                     "ERROR: " + (msg != null ? msg : "unknown")
                 });
             }
@@ -146,7 +147,7 @@ public class SimpleConstraintBenchmark {
     private static void writeResultsCsv(Path csvPath, List<String[]> results) throws IOException {
         try (PrintWriter writer = new PrintWriter(Files.newBufferedWriter(csvPath))) {
             // Header
-            writer.println("file,taxa,calibrations,complexity,mean_us,min_us,p50_us,p95_us,p99_us,max_us,error");
+            writer.println("file,taxa,calibrations,clade_taxa,complexity,mean_us,min_us,p50_us,p95_us,p99_us,max_us,error");
 
             // Data rows
             for (String[] row : results) {
@@ -161,8 +162,8 @@ public class SimpleConstraintBenchmark {
                         sb.append(val != null ? val : "");
                     }
                 }
-                // Pad with empty columns if needed (11 columns: file, taxa, calibrations, complexity, mean, min, p50, p95, p99, max, error)
-                for (int i = row.length; i < 11; i++) {
+                // Pad with empty columns if needed (12 columns: file, taxa, calibrations, clade_taxa, complexity, mean, min, p50, p95, p99, max, error)
+                for (int i = row.length; i < 12; i++) {
                     sb.append(",");
                 }
                 writer.println(sb);
@@ -173,6 +174,7 @@ public class SimpleConstraintBenchmark {
     static class BenchmarkResult {
         int numTaxa;
         int numCalibrations;
+        long cladeTaxa;   // Σ |C_v| over calibrated clades, the cost of the TMRCA lookups and monophyly checks
         long complexity;  // Σ k² over nodes with k children
         double meanTimeUs;
         double minTimeUs;
@@ -184,9 +186,9 @@ public class SimpleConstraintBenchmark {
 
     /**
      * Compute complexity score: Σ k² over parents with k children, the cost of the arrangement recursion.
-     * For multi-tree forests (multiple roots), also count the nominal root.
+     * The maximal clades count as children of the full taxon set unless that set is itself calibrated.
      */
-    private static long computeComplexity(List<ParsedCalibration> calibrations) {
+    private static long computeComplexity(List<ParsedCalibration> calibrations, int numTaxa) {
         // Build parent-child relationships based on taxon set inclusion
         Map<ParsedCalibration, List<ParsedCalibration>> children = new HashMap<>();
 
@@ -239,8 +241,7 @@ public class SimpleConstraintBenchmark {
             complexity += k * k;
         }
 
-        // For multi-tree forests, add complexity of combining independent trees
-        if (numRoots > 1) {
+        if (calibrations.stream().noneMatch(c -> c.taxa.size() == numTaxa)) {
             complexity += (long) numRoots * numRoots;
         }
 
@@ -254,7 +255,8 @@ public class SimpleConstraintBenchmark {
         BenchmarkResult result = new BenchmarkResult();
         result.numTaxa = parsed.allTaxa.size();
         result.numCalibrations = parsed.calibrations.size();
-        result.complexity = computeComplexity(parsed.calibrations);
+        result.cladeTaxa = parsed.calibrations.stream().mapToLong(c -> c.taxa.size()).sum();
+        result.complexity = computeComplexity(parsed.calibrations, parsed.allTaxa.size());
 
         if (result.numTaxa == 0) {
             throw new RuntimeException("No taxa found in file");

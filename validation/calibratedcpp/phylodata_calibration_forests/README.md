@@ -35,22 +35,30 @@ All 93 constraint trees benchmark successfully with CalibratedCoalescentPointPro
 
 ![](benchmark_analysis_plot.svg)
 
-**Regression model** (R² = 0.99):
-```
-time(μs) = 0.010 × complexity + 0.070 × taxa + 94.3
-```
+The complexity score is n + Σ|C_v| + Σk², which adds up the parts of one likelihood evaluation:
 
-Where complexity = Σ 2^k × k³ for each calibration node with k children.
+- `n`, the number of taxa: the node age density of every internal node.
+- `Σ|C_v|` (`clade_taxa`), the number of taxa in each calibrated clade summed over the clades: finding the TMRCA of
+  each clade and checking that it is monophyletic.
+- `Σk²` (`complexity`), over calibration nodes with k children, where the maximal clades are the children of the full
+  taxon set: the recursion in `CladeArrangement.logTotalWeight`.
+
+Fitted to the benchmark with these three parts as covariates:
+<!-- start of fit -->
+```
+time(μs) = 0.011 n + 0.211 Σ|C_v| + 0.094 Σk²      (R² = 0.98 on the log scale)
+```
+<!-- end of fit -->
 
 **Top 5 by execution time:**
 <!-- start of table -->
-| File | Taxa | Calibrations | Complexity | Time (μs) |
-|------|------|--------------|------------|-----------|
-| burridge-2020-migration-nbmn_Galaxioid_Diversification | 725 | 17 | 2,726,108 | 27,958 |
-| harrington-2024-dispersal-we1f_BEAST_divtimes_set3 | 5,940 | 22 | 1,024,106 | 11,050 |
-| trotta-2018-community-a38u_Trotta_PineRockland | 1,080 | 50 | 19,816 | 2,680 |
-| v-2016-new-g4qu_Scleractinia | 1,158 | 8 | 1,058 | 992 |
-| marburger-2018-whole-8zqj_cory_final_bmodel | 1,105 | 7 | 43,904 | 536 |
+| File | Taxa n | Calibrations | Σ\|C_v\| | Σk² | Time (μs) |
+|------|------|--------------|------|------|-----------|
+| trotta-2018-community-a38u_Trotta_PineRockland | 1,080 | 50 | 4,200 | 172 | 1,806 |
+| v-2016-new-g4qu_Scleractinia | 1,158 | 8 | 1,752 | 22 | 758 |
+| harrington-2024-dispersal-we1f_BEAST_divtimes_set3 | 5,940 | 22 | 978 | 118 | 470 |
+| arbour-2021-little-vfxn_percidae_constrained_200_million | 2,097 | 7 | 847 | 11 | 387 |
+| imfeld-2024-diversification-i5i3_Certh-phylo | 512 | 6 | 1,032 | 8 | 320 |
 <!-- end of table -->
 ## Usage
 
@@ -68,7 +76,7 @@ python validation/calibratedcpp/phylodata_calibration_forests/plot_benchmark.py
 ## Output Files
 
 - `benchmark_results.csv` - Full benchmark results with timing statistics
-- `benchmark_analysis_plot.png` - Visualization of time vs complexity
+- `benchmark_analysis_plot.pdf` - Visualization of time vs complexity
 - `*.newick` - 93 constraint tree files
 
 ## Source

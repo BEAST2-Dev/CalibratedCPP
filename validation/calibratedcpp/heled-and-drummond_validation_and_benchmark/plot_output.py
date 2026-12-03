@@ -29,22 +29,12 @@ def update_readme(df):
         lambda x: "Calibrated CPP" if "measureCPP" in x else "Heled & Drummond"
     )
 
-    # 2. Pivot to horizontal format
+    # 2. One row per number of calibrations; Heled & Drummond is only run up to 6
     pivot_df = df_clean.pivot(index='Param: nCalibrations', columns='Benchmark', values='Score')
-    pivot_df = pivot_df.reset_index()
-    
-    # Ensure "Number of Calibrations" is an integer to prevent "1.00"
-    pivot_df['Param: nCalibrations'] = pivot_df['Param: nCalibrations'].astype(int)
-    
-    # Rename columns for the final header
-    pivot_df.columns = [
-        "Number of Calibrations", 
-        "Time (μs) Calibrated CPP", 
-        "Time (μs) Heled & Drummond"
-    ]
-
-    # 3. Generate Markdown Table
-    md_table = pivot_df.to_markdown(index=False, tablefmt="github", floatfmt=("", ".2f", ".2f"))
+    cell = lambda x: "–" if pd.isna(x) else f"{x:,.2f}"
+    md_table = "\n".join(
+        ["| Number of Calibrations | Time (μs) Calibrated CPP | Time (μs) Heled & Drummond |", "|---:|---:|---:|"]
+        + [f"| {k} | {cell(r['Calibrated CPP'])} | {cell(r['Heled & Drummond'])} |" for k, r in pivot_df.iterrows()])
 
     # 4. Slice and Stitch
     start_anchor = "<!-- start table -->"
@@ -66,7 +56,10 @@ def draw_benchmark(ax, df_bench):
         ax.plot(group['Param: nCalibrations'], group['Score'],
                 label=name, color=COLORS[name], marker='o', linewidth=1.5)
 
+    ax.set_xscale('log', base=2)
     ax.set_yscale('log')
+    ax.set_xticks([1, 2, 4, 8, 16, 32, 64])
+    ax.xaxis.set_major_formatter('{x:.0f}')
     ax.set_xlabel('Number of non-nested calibrations (k)')
     ax.set_ylabel('Time (μs)')
     # ax.set_title('Likelihood Calculation Time')
@@ -124,6 +117,7 @@ def main():
     draw_validation(ax3b, df_comp)
     fig3.tight_layout()
     fig3.savefig(PLOT_COMBINED_PATH)
+    fig3.savefig(PLOT_COMBINED_PATH.with_suffix('.png'), dpi=150)   # shown in the README
     plt.close(fig3)
     print(f"Combined plot saved to {PLOT_COMBINED_PATH}")
 

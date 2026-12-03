@@ -68,94 +68,102 @@ MARKERS = {
 # ---------------------------------------------------------------------------
 # Figure 1 – log-log overview (all four series)
 # ---------------------------------------------------------------------------
-fig1, ax1 = plt.subplots(figsize=(6, 5))
+def draw_scaling(ax):
+    for name in ["bd", "erlang", "erlang10", "gammaCold"]:
+        if name not in series:
+            continue
+        d = series[name]
+        ax.errorbar(
+            d["x"], d["y"],
+            yerr=d["err"],
+            label=LABELS[name],
+            color=COLORS[name],
+            marker=MARKERS[name],
+            markersize=6,
+            linewidth=1.8,
+            capsize=4,
+            capthick=1.2,
+        )
 
-for name in ["bd", "erlang", "erlang10", "gammaCold"]:
-    if name not in series:
-        continue
-    d = series[name]
-    ax1.errorbar(
-        d["x"], d["y"],
-        yerr=d["err"],
-        label=LABELS[name],
-        color=COLORS[name],
-        marker=MARKERS[name],
-        markersize=6,
-        linewidth=1.8,
-        capsize=4,
-        capthick=1.2,
-    )
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("Number of leaves")
+    ax.set_ylabel("Average time (µs / evaluation)")
+    ax.legend()
+    ax.xaxis.set_major_formatter(ticker.ScalarFormatter())
+    ax.yaxis.set_major_formatter(ticker.LogFormatterSciNotation())
+    ax.set_xticks([10, 25, 50, 100, 250, 500, 1000, 10000])
+    ax.grid(True, which="both", linestyle="--", linewidth=0.5, alpha=0.6)
 
-ax1.set_xscale("log")
-ax1.set_yscale("log")
-ax1.set_xlabel("Number of leaves", fontsize=12)
-ax1.set_ylabel("Average time (µs / evaluation)", fontsize=12)
-ax1.legend(fontsize=10)
-ax1.xaxis.set_major_formatter(ticker.ScalarFormatter())
-ax1.yaxis.set_major_formatter(ticker.LogFormatterSciNotation())
-ax1.set_xticks([10, 25, 50, 100, 250, 500, 1000, 10000])
-ax1.grid(True, which="both", linestyle="--", linewidth=0.5, alpha=0.6)
-fig1.tight_layout()
-out1 = os.path.join(SCRIPT_DIR, "scaling_benchmark_loglog.pdf")
-fig1.savefig(out1, dpi=150)
-print(f"Saved: {out1}")
 
-# ---------------------------------------------------------------------------
-# Figure 2 – two-panel: BD+Erlang (linear) | Gamma cold/warm (linear)
-# ---------------------------------------------------------------------------
-fig2, (ax_fast, ax_slow) = plt.subplots(1, 2, figsize=(12, 5))
+def main():
+    fig1, ax1 = plt.subplots(figsize=(6, 5))
+    draw_scaling(ax1)
+    fig1.tight_layout()
+    out1 = os.path.join(SCRIPT_DIR, "scaling_benchmark_loglog.pdf")
+    fig1.savefig(out1, dpi=150)
+    print(f"Saved: {out1}")
 
-# Left panel: fast methods
-for name in ["bd", "erlang", "erlang10"]:
-    if name not in series:
-        continue
-    d = series[name]
-    ax_fast.errorbar(
-        d["x"], d["y"],
-        yerr=d["err"],
-        label=LABELS[name],
-        color=COLORS[name],
-        marker=MARKERS[name],
-        markersize=6,
-        linewidth=1.8,
-        capsize=4,
-        capthick=1.2,
-    )
-ax_fast.set_xlabel("Number of leaves", fontsize=12)
-ax_fast.set_ylabel("Average time (µs / evaluation)", fontsize=12)
-ax_fast.set_title("Closed-form methods", fontsize=12)
-ax_fast.legend(fontsize=10)
-ax_fast.set_xticks([0, 100, 200, 300, 400, 500, 1000, 10000])
-ax_fast.ticklabel_format(style="sci", axis="y", scilimits=(0, 0), useMathText=True)
-ax_fast.grid(True, linestyle="--", linewidth=0.5, alpha=0.6)
+    # ---------------------------------------------------------------------------
+    # Figure 2 – two-panel: BD+Erlang (linear) | Gamma cold/warm (linear)
+    # ---------------------------------------------------------------------------
+    fig2, (ax_fast, ax_slow) = plt.subplots(1, 2, figsize=(12, 5))
 
-# Right panel: VIDE (gamma) methods
-for name in ["gammaCold"]:
-    if name not in series:
-        continue
-    d = series[name]
-    ax_slow.errorbar(
-        d["x"], d["y"],
-        yerr=d["err"],
-        label=LABELS[name],
-        color=COLORS[name],
-        marker=MARKERS[name],
-        markersize=6,
-        linewidth=1.8,
-        capsize=4,
-        capthick=1.2,
-    )
-ax_slow.set_xlabel("Number of leaves", fontsize=12)
-ax_slow.set_ylabel("Average time (µs / evaluation)", fontsize=12)
-ax_slow.set_title("Numerical VIDE (Gamma)", fontsize=12)
-ax_slow.legend(fontsize=10)
-ax_slow.set_xticks([0, 100, 200, 300, 400, 500, 1000, 10000])
-ax_slow.ticklabel_format(style="sci", axis="y", scilimits=(0, 0), useMathText=True)
-ax_slow.grid(True, linestyle="--", linewidth=0.5, alpha=0.6)
+    # Left panel: fast methods
+    for name in ["bd", "erlang", "erlang10"]:
+        if name not in series:
+            continue
+        d = series[name]
+        ax_fast.errorbar(
+            d["x"], d["y"],
+            yerr=d["err"],
+            label=LABELS[name],
+            color=COLORS[name],
+            marker=MARKERS[name],
+            markersize=6,
+            linewidth=1.8,
+            capsize=4,
+            capthick=1.2,
+        )
+    ax_fast.set_xlabel("Number of leaves", fontsize=12)
+    ax_fast.set_ylabel("Average time (µs / evaluation)", fontsize=12)
+    ax_fast.set_title("Closed-form methods", fontsize=12)
+    ax_fast.legend(fontsize=10)
+    ax_fast.set_xticks([0, 100, 200, 300, 400, 500, 1000, 10000])
+    ax_fast.ticklabel_format(style="sci", axis="y", scilimits=(0, 0), useMathText=True)
+    ax_fast.grid(True, linestyle="--", linewidth=0.5, alpha=0.6)
 
-fig2.tight_layout()
-out2 = os.path.join(SCRIPT_DIR, "scaling_benchmark_panels.pdf")
-fig2.savefig(out2, dpi=150)
-print(f"Saved: {out2}")
+    # Right panel: VIDE (gamma) methods
+    for name in ["gammaCold"]:
+        if name not in series:
+            continue
+        d = series[name]
+        ax_slow.errorbar(
+            d["x"], d["y"],
+            yerr=d["err"],
+            label=LABELS[name],
+            color=COLORS[name],
+            marker=MARKERS[name],
+            markersize=6,
+            linewidth=1.8,
+            capsize=4,
+            capthick=1.2,
+        )
+    ax_slow.set_xlabel("Number of leaves", fontsize=12)
+    ax_slow.set_ylabel("Average time (µs / evaluation)", fontsize=12)
+    ax_slow.set_title("Numerical VIDE (Gamma)", fontsize=12)
+    ax_slow.legend(fontsize=10)
+    ax_slow.set_xticks([0, 100, 200, 300, 400, 500, 1000, 10000])
+    ax_slow.ticklabel_format(style="sci", axis="y", scilimits=(0, 0), useMathText=True)
+    ax_slow.grid(True, linestyle="--", linewidth=0.5, alpha=0.6)
 
-plt.show()
+    fig2.tight_layout()
+    out2 = os.path.join(SCRIPT_DIR, "scaling_benchmark_panels.pdf")
+    fig2.savefig(out2, dpi=150)
+    print(f"Saved: {out2}")
+
+    plt.show()
+
+
+if __name__ == "__main__":
+    main()
