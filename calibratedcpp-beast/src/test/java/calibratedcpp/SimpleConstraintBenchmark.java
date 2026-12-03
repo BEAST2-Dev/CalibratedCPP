@@ -173,7 +173,7 @@ public class SimpleConstraintBenchmark {
     static class BenchmarkResult {
         int numTaxa;
         int numCalibrations;
-        long complexity;  // Σ 2^k × k³ for each node with k children
+        long complexity;  // Σ k² over nodes with k children
         double meanTimeUs;
         double minTimeUs;
         double maxTimeUs;
@@ -183,7 +183,7 @@ public class SimpleConstraintBenchmark {
     }
 
     /**
-     * Compute complexity score: Σ 2^k × k³ for each parent with k children.
+     * Compute complexity score: Σ k² over parents with k children, the cost of the arrangement recursion.
      * For multi-tree forests (multiple roots), also count the nominal root.
      */
     private static long computeComplexity(List<ParsedCalibration> calibrations) {
@@ -233,17 +233,15 @@ public class SimpleConstraintBenchmark {
         // Compute complexity
         long complexity = 0;
 
-        // For each calibration with children: add 2^k * k^3
+        // For each calibration with children: add k^2
         for (ParsedCalibration cal : calibrations) {
-            int k = children.get(cal).size();
-            if (k > 0) {
-                complexity += (1L << k) * k * k * k;
-            }
+            long k = children.get(cal).size();
+            complexity += k * k;
         }
 
         // For multi-tree forests, add complexity of combining independent trees
         if (numRoots > 1) {
-            complexity += (1L << numRoots) * numRoots * numRoots * numRoots;
+            complexity += (long) numRoots * numRoots;
         }
 
         return complexity;

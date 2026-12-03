@@ -301,21 +301,16 @@ public class CalibratedCPPTreeInitialiser extends Tree implements StateNodeIniti
     /**
      * Port of {@code AbstractCalibratedCPPTree.sample()}: build a CPP (sub)tree over {@code taxa}
      * conditioned on {@code conditionAge}, with {@code clades} the maximal calibrations at this level
-     * (each carrying a chosen age in {@code ages}). Maximal clades are dropped into weighted "slots"
-     * — the weight of a slot is {@code (Q(conditionAge) - Q(cladeAge))^s} where {@code s} counts its
-     * still-free neighbouring node-age positions — their subtrees are built recursively, remaining
-     * node ages are drawn from the law truncated below {@code conditionAge}, and the linear
-     * arrangement is coalesced youngest-first. When conditioning on the root, {@code conditionAge}
-     * is planted at a random slot so it becomes the root height; otherwise it is the (stem) origin
-     * and the root falls below it.
+     * (each carrying a chosen age in {@code ages}). The maximal clades and free taxa are arranged from
+     * left to right by {@link CladeArrangement}, the clades' subtrees are built recursively, the node
+     * ages between neighbours are drawn from the law truncated to lie above both and below
+     * {@code conditionAge}, and the arrangement is coalesced youngest-first. When conditioning on the
+     * root, {@code conditionAge} sits at the arrangement's root boundary so it becomes the root height;
+     * otherwise it is the (stem) origin and the root falls below it.
      */
     private Node buildCPPSubtree(List<String> taxa, List<CalibrationNode> clades,
                                  double conditionAge, boolean rootConditioned,
                                  Map<CalibrationNode, Double> ages) {
-        // Process maximal clades oldest-first (LPhy sorts the calibrations by descending age).
-        List<CalibrationNode> sorted = new ArrayList<>(clades);
-        sorted.sort((a, b) -> Double.compare(ages.get(b), ages.get(a)));
-
         Set<String> cladeTaxa = new HashSet<>();
         for (CalibrationNode c : clades) cladeTaxa.addAll(taxaOf(c));
         List<String> freeTaxa = new ArrayList<>();
@@ -327,37 +322,31 @@ public class CalibratedCPPTreeInitialiser extends Tree implements StateNodeIniti
             return clades.isEmpty() ? leaf(freeTaxa.get(0)) : buildClade(clades.get(0), ages);
         }
 
-        List<Integer> free = new ArrayList<>();       // available slot indices (LPhy's "A")
-        for (int i = 0; i < m; i++) free.add(i);
+        double[] logP = new double[clades.size()];
+        double logQCond = logCdf(conditionAge);
+        for (int i = 0; i < logP.length; i++) {
+            double logRatio = logCdf(ages.get(clades.get(i))) - logQCond;
+            // NaN: the law is not available yet, so arrange the clades without weighting by age
+            logP[i] = Double.isNaN(logRatio) ? 0.0 : Math.log(Math.max(0.0, -Math.expm1(logRatio)));
+        }
+        CladeArrangement arrangement = CladeArrangement.sample(logP, freeTaxa.size(), rootConditioned);
+
         List<Double> times = new ArrayList<>(Collections.nCopies(m, 0.0));
         List<Node> nodeList = new ArrayList<>(Collections.nCopies(m, (Node) null));
-
-        // Plant the root age at a random interior slot so it ends up as the root height.
-        if (rootConditioned) {
-            int ind = (m == 2) ? 1 : Randomizer.nextInt(m - 1) + 1;
-            times.set(ind, conditionAge);
-        }
-
-        for (CalibrationNode clade : sorted) {
-            double cladeAge = ages.get(clade);
-            double qCond = cdf(conditionAge);
-            double qClade = cdf(cladeAge);
-            double w = (Double.isNaN(qCond) || Double.isNaN(qClade)) ? 1.0 : (qCond - qClade);
-            if (!(w > 0.0)) w = 1e-12; // keep slot weights positive/finite even at degenerate ages
-
-            int[] s = calculateScore(free, m, times);
-            double[] weights = getWeights(s, w);
-            int li = (free.size() == 1) ? free.get(0) : free.get(sampleIndex(weights));
-
-            nodeList.set(li, buildClade(clade, ages));
-            if (li > 0 && times.get(li) == 0) times.set(li, sampleAge(cladeAge, conditionAge));
-            if (li < m - 1 && times.get(li + 1) == 0) times.set(li + 1, sampleAge(cladeAge, conditionAge));
-            free.remove(Integer.valueOf(li));
-        }
-
-        // Fill the remaining node-age positions from the law truncated to (0, conditionAge).
-        for (int i = 1; i < m; i++) {
-            if (times.get(i) == 0) times.set(i, sampleAge(0.0, conditionAge));
+        double previousAge = 0.0;
+        for (int i = 0; i < m; i++) {
+            double age = 0.0;
+            if (arrangement.slots[i] != CladeArrangement.FREE) {
+                CalibrationNode clade = clades.get(arrangement.slots[i]);
+                nodeList.set(i, buildClade(clade, ages));
+                age = ages.get(clade);
+            }
+            if (i > 0) {
+                times.set(i, rootConditioned && i == arrangement.rootBoundary
+                        ? conditionAge
+                        : sampleAge(Math.max(previousAge, age), conditionAge));
+            }
+            previousAge = age;
         }
 
         // Slot 0 is never a merge point; set it to the maximum so it can't be picked as "youngest".
@@ -744,52 +733,6 @@ public class CalibratedCPPTreeInitialiser extends Tree implements StateNodeIniti
             }
         }
         return minIndex;
-    }
-
-    /** CDF Q(t) of the node-age law, or NaN when the law is unavailable (see {@link #logCdf}). */
-    private double cdf(double t) {
-        double v = logCdf(t);
-        return Double.isNaN(v) ? Double.NaN : Math.exp(v);
-    }
-
-    /** For each free slot, how many of its two neighbouring node-age positions are still unassigned. */
-    private static int[] calculateScore(List<Integer> free, int m, List<Double> times) {
-        int[] s = new int[free.size()];
-        for (int j = 0; j < free.size(); j++) {
-            int i = free.get(j);
-            int count = 0;
-            if (i < m - 1 && times.get(i + 1) == 0) count++;
-            if (i > 0 && times.get(i) == 0) count++;
-            s[j] = count;
-        }
-        return s;
-    }
-
-    /** Slot weights {@code w^s}, normalised; uniform if that is degenerate (w=0, or non-finite). */
-    private static double[] getWeights(int[] s, double w) {
-        double[] weights = new double[s.length];
-        double sum = 0.0;
-        for (int i = 0; i < s.length; i++) {
-            weights[i] = Math.pow(w, s[i]);
-            sum += weights[i];
-        }
-        if (!(sum > 0.0) || Double.isNaN(sum) || Double.isInfinite(sum)) {
-            java.util.Arrays.fill(weights, 1.0 / s.length);
-            return weights;
-        }
-        for (int i = 0; i < s.length; i++) weights[i] /= sum;
-        return weights;
-    }
-
-    /** Sample an index in proportion to (already-normalised) {@code weights}. */
-    private static int sampleIndex(double[] weights) {
-        double u = Randomizer.nextDouble();
-        double cumulative = 0.0;
-        for (int i = 0; i < weights.length; i++) {
-            cumulative += weights[i];
-            if (u <= cumulative) return i;
-        }
-        return weights.length - 1;
     }
 
     /** In-place Fisher–Yates shuffle using BEAST's seeded RNG (so runs are reproducible). */
