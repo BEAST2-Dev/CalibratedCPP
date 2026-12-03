@@ -6,15 +6,18 @@ def CDF(birth_rate, death_rate, rho, time):
     Q = num / denom
     return Q
 
-def cherryProb(birth_rate, death_rate, rho, time, cherryTime):
+def probOlder(birth_rate, death_rate, rho, time, cherryTime):
+    """Probability that a node age is older than cherryTime, given that it is younger than time."""
     CDFt = CDF(birth_rate=birth_rate, death_rate=death_rate, rho=rho, time=time)
     CDFx = CDF(birth_rate=birth_rate, death_rate=death_rate, rho=rho, time=cherryTime)
-    probLoc = (CDFt-CDFx)/(2*(CDFt-CDFx)+(CDFt-CDFx)**2)
-    prob = probLoc * (CDFt + CDFx)/(2*CDFt) * 2
-    return prob
+    return 1 - CDFx / CDFt
+
+def cherryProb(birth_rate, death_rate, rho, time, cherryTime):
+    """P(two cherries) for four leaves with stem age `time` and one cherry of age cherryTime."""
+    p = probOlder(birth_rate, death_rate, rho, time, cherryTime)
+    return (2 - p) / (2 + p)
 
 def cherryProb_root(birth_rate, death_rate, rho, time, cherryTime):
-    CDFt = CDF(birth_rate=birth_rate, death_rate=death_rate, rho=rho, time=time)
-    CDFx = CDF(birth_rate=birth_rate, death_rate=death_rate, rho=rho, time=cherryTime)
-    probLoc = 1/(1+2*(CDFt-CDFx))
-    return probLoc
+    """As cherryProb, but with root age `time`."""
+    p = probOlder(birth_rate, death_rate, rho, time, cherryTime)
+    return 1 / (1 + 2 * p)

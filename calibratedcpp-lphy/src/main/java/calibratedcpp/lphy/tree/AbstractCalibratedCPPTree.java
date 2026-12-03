@@ -16,8 +16,8 @@ import java.util.*;
 import static calibratedcpp.lphy.tree.CPPUtils.*;
 
 /**
- * Shared calibrated-CPP tree-building logic (clade decomposition, weighted slot
- * assignment, coalescing) for a coalescent point process whose node ages come
+ * Shared calibrated-CPP tree-building logic (clade decomposition, clade
+ * arrangement, coalescing) for a coalescent point process whose node ages come
  * from some birth-death law. Concrete subclasses only need to supply that law
  * via {@link #logCDF} (the node-age log-CDF); the truncated age sampling, stem-age
  * sampling and the uncalibrated fallback are all derived from it here, mirroring how
@@ -345,16 +345,9 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
         int m = n - cladeSizes + maximalCalibrations.size();
 
         /* initialise the lists
-            A : holding the indices of inactive nodes (wait for assign)
-            l : holding the indices of active nodes (has assigned)
             times : holding the times of internal nodes, the first element is root or stem age
             nodeList : holding all nodes
          */
-        List<Integer> A = new ArrayList<>(m);
-        for (int i = 0; i < m; i++) {
-            A.add(i);
-        }
-        int[] l = new int[m];
         List<Double> times = new ArrayList<>(Collections.nCopies(m, 0.0));
         List<TimeTreeNode> nodeList = new ArrayList<>((Collections.nCopies(m, null)));
 
@@ -362,13 +355,6 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
         // if rootConditioned, then condition on root
         // if !rootConditioned, then use stem age or sample one
         if (rootConditioned) {
-            int ind;
-            ind = random.nextInt(m - 1) + 1; // [1, m-1]
-            if (m == 2) {
-                ind = 1;
-            }
-
-            times.set(ind, rootAgeValue);
             conditionAge = rootAgeValue;
         } else {
             if (getStemAge() != null) {
@@ -385,7 +371,15 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
             }
         }
 
-        // step4: build clades for each maximalCalibrations
+        // step4: arrange the maximal clades among the free lineages and place the root, then build the clades
+        double[] logP = new double[maximalCalibrations.size()];
+        for (int i = 0; i < logP.length; i++) {
+            // p_i = 1 - Q(x_i)/Q(t): a node age below the condition age exceeds the clade age
+            double logRatio = logCDF(maximalCalibrations.get(i).getAge()) - logCDF(conditionAge);
+            logP[i] = Math.log(Math.max(0.0, -Math.expm1(logRatio)));
+        }
+        CladeArrangement arrangement = CladeArrangement.sample(logP, m - logP.length, rootConditioned, random);
+
         nameList = new ArrayList<>(n);
         usedNames = new HashSet<>();
 
@@ -403,26 +397,11 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
         }
 
         // loop through all maximalCalibrations
+        List<TimeTreeNode> subTrees = new ArrayList<>(maximalCalibrations.size());
         for (int i = 0; i < maximalCalibrations.size(); i++) {
             // step1: get subclades
             List<Calibration> subClades = getNestedClades(maximalCalibrations.get(i), cladeCalibrations);
-            // step2: get sampled element
-            // calculate weights
-            double w = cdf(conditionAge) - cdf(maximalCalibrations.get(i).getAge());
-            // calculate score s for each node
-            int[] s = calculateScore(A, m, times);
-            // calculate weight for each node
-            double[] weights = getWeights(s, w);
-
-            if (A.size() == 1) {
-                l[i] = A.getFirst();
-            } else {
-                // sample one element from A with probability weights
-                l[i] = A.get(sampleIndex(weights));
-            }
-
-            // step3: construct subtrees
-            double cladeAge = maximalCalibrations.get(i).getAge();
+            // step2: construct subtrees
             String[] subcladeTaxa = maximalCalibrations.get(i).getTaxa();
 
             Calibration[] clades = new Calibration[subClades.size() + 1];
@@ -436,32 +415,25 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
             // simulate a tree for these clades, only offer calibrations
             AbstractCalibratedCPPTree subTreeGen = newSubClade(subcladeTaxa.length, new CalibrationArray(clades));
 
-            // put clade into nodeList
-            TimeTree subTree = subTreeGen.sample().value();
-            nodeList.set(l[i], subTree.getRoot());
-
-            // sample times at l[i] and l[i]+1 conditioned to be older than the clade age,
-            if (l[i] > 0 && times.get(l[i]) == 0) {
-                times.set(l[i], sampleAges(cladeAge, conditionAge, 1)[0]);
-            }
-
-            if (l[i] < m - 1 && times.get(l[i] + 1) == 0) {
-                times.set(l[i] + 1, sampleAges(cladeAge, conditionAge, 1)[0]);
-            }
-
-            // remove corresponding node in A
-            A.remove(Integer.valueOf(l[i]));
+            subTrees.add(subTreeGen.sample().value().getRoot());
         }
 
-        // step5: organise times
-        // after calibrations, sample times for remaining unassigned nodes
-        List<Integer> zeroIndices = new ArrayList<>();
-        for (int i = 1; i < times.size(); i++) {
-            if (times.get(i) == 0) zeroIndices.add(i);
-        }
-        double[] sampledTimes = sampleAges(0, conditionAge, zeroIndices.size());
-        for (int j = 0; j < zeroIndices.size(); j++) {
-            times.set(zeroIndices.get(j), sampledTimes[j]);
+        // step5: fill the slots and sample the times between them. Each time is older than the clades
+        // on either side of it, and younger than the condition age unless it is the root.
+        double previousAge = 0.0;
+        for (int i = 0; i < m; i++) {
+            int clade = arrangement.slots[i];
+            double age = 0.0;
+            if (clade != CladeArrangement.FREE) {
+                nodeList.set(i, subTrees.get(clade));
+                age = maximalCalibrations.get(clade).getAge();
+            }
+            if (i > 0) {
+                times.set(i, rootConditioned && i == arrangement.rootBoundary
+                        ? rootAgeValue
+                        : sampleAges(Math.max(previousAge, age), conditionAge, 1)[0]);
+            }
+            previousAge = age;
         }
 
         // set the first node to be the max, make it the root
@@ -579,40 +551,6 @@ public abstract class AbstractCalibratedCPPTree extends TaxaConditionedTreeGener
             // remove the time and age of the second node
             times.remove(j);
         }
-    }
-
-    /*
-       Functions
-    */
-    private static int[] calculateScore(List<Integer> A, int m, List<Double> times) {
-        int[] s = new int[A.size()];
-        for (int j = 0; j < A.size(); j++) {
-            int nodeIndex = A.get(j);
-            int count = 0;
-            // Check if i < m and i+1 is within bounds
-            if (nodeIndex < m - 1 && times.get(nodeIndex + 1) == 0) count++;
-            // Check if nodeIndex is within bounds and times[i] == 0
-            if (nodeIndex > 0 && times.get(nodeIndex) == 0) count++;
-            s[j] = count;
-        }
-        return s;
-    }
-
-    private static double[] getWeights(int[] s, double w) {
-        double sumOfWeights = 0;
-        double[] weights = new double[s.length];
-
-        for (int i = 0; i < s.length; i++) {
-            weights[i] = Math.pow(w, s[i]);
-            sumOfWeights += weights[i];
-        }
-
-        // normalise weights
-        for (int i = 0; i < s.length; i++) {
-            weights[i] /= sumOfWeights;
-        }
-
-        return weights;
     }
 
     @Override
