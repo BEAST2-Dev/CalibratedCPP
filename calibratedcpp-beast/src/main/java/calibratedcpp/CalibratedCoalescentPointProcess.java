@@ -39,11 +39,19 @@ public abstract class CalibratedCoalescentPointProcess extends SpeciesTreeDistri
             new Input<>("conditionOnCalibrations", "Boolean if the likelihood is conditioned on the clade calibrations (Default: true). " +
                     "For large trees with many calibrations it is recommended to set this to false and use the exchange operator.", true);
 
+    public Input<Boolean> conditionOnLeafCountInput =
+            new Input<>("conditionOnLeafCount", "With conditionOnRoot=true and conditionOnCalibrations=false, also "
+                    + "condition on the number of leaves n: the n-2 non-root node ages are i.i.d. from the node-age "
+                    + "law truncated to the root age, f(tree | n, root). This is the regular tree prior to compare "
+                    + "with the calibrated one, which is already conditional on n. Default: false (conditioned on "
+                    + "the root age only, f(tree | root)).", false);
+
     protected List<TaxonSet> calibrations;
     protected CalibrationForest calibrationForest;
     protected List<CalibrationNode> calibrationNodes;
     protected boolean conditionOnCalibrations;
     protected boolean conditionOnRoot;
+    protected boolean conditionOnLeafCount;
 
     protected TreeInterface tree;
     protected Double origin;
@@ -84,6 +92,14 @@ public abstract class CalibratedCoalescentPointProcess extends SpeciesTreeDistri
 
         if (origin == null && !conditionOnRoot) {
             throw new IllegalArgumentException("You must either provide an origin age or set conditionOnRoot=true.");
+        }
+
+        conditionOnLeafCount = conditionOnLeafCountInput.get();
+        if (conditionOnLeafCount && !conditionOnRoot) {
+            throw new IllegalArgumentException("conditionOnLeafCount is only implemented with conditionOnRoot=true.");
+        }
+        if (conditionOnLeafCount && nTaxa < 2) {
+            throw new IllegalArgumentException("conditionOnLeafCount needs a tree with at least two leaves.");
         }
 
         logFactorials = new double[nTaxa + 1];
@@ -253,7 +269,18 @@ public abstract class CalibratedCoalescentPointProcess extends SpeciesTreeDistri
         }
 
         if (conditionOnRoot && !conditionOnCalibrations) {
-            logP += -calculateLogNodeAgeDensity(maxTime) + logSurvival(maxTime);
+            if (conditionOnLeafCount) {
+                // f(tree | n, r) = 2^{n-1}/n! * 1/(n-1) * prod_{i != root} q(t_i)/Q(r): remove the root's q(r)
+                // and the survival that calculateUnConditionedTreeLogLikelihood added, then truncate the n-2
+                // non-root node ages to the root age and divide by the n-1 positions of the root.
+                int n = tree.getLeafNodeCount();
+                double logSurv = logSurvival(maxTime);
+                logP += -calculateLogNodeAgeDensity(maxTime) - (Double.isFinite(logSurv) ? logSurv : 0.0)
+                        - (n - 2) * calculateLogNodeAgeCDF(maxTime) - Math.log(n - 1);
+            } else {
+                // f(tree | r) = 2^{n-1}/n! * (1-Q(r))^2 * prod_{i != root} q(t_i)
+                logP += -calculateLogNodeAgeDensity(maxTime) + logSurvival(maxTime);
+            }
         }
 
         if (conditionOnCalibrations) {
