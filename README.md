@@ -114,10 +114,16 @@ The implementation has the following structure:
 
 ### calibratedcpp-lphy
 
-The Lphy simulator is currently implemented within LinguaPhylo as a generative method called `CalibratedCPP`:
-- The simulator takes birth rate, death rate, sampling probability for the birth-death process.
-- Calibration information is taken from the output of `ConditionedMRCAPrior`, other leaf names are optional to pass in.
-- Stem age can be passed in if there is no root calibration, but if root calibration and stemAge are both specified, the tree will still be root conditioned.
+The implementation has the following structure:
+- `AbstractCalibratedCPPTree` is the base class of the calibrated generators and takes `n`, `rho`, `calibrations`, `otherNames`, and the `stemAge` OR `rootAge` as inputs. Subclasses implement `logCDF()` with the node age CDF. If there is a root calibration the tree is root conditioned (`stemAge` is ignored). Otherwise `stemAge` is used, or sampled from the process if not given (supercritical rates only).
+- `CPPTree` (`CPP`) generates an uncalibrated CPP tree with constant rates, conditioned on `rootAge` or with a random stem age. Without `n` the number of tips is random.
+- `CalibratedCPPTree` (`CalibratedCPP`) extends `AbstractCalibratedCPPTree` with the node age CDF for the constant rate birth-death process (`lambda`/`mu` or `diversification`/`turnover`).
+- `CalibratedBirthDeathSkylineTree` extends `AbstractCalibratedCPPTree` with the node age CDF for the birth-death process with piecewise constant rates, given as per-epoch arrays with `changeTimes` (ages, present-to-past).
+- `CalibratedAgeDependentExtinctionTree` extends `AbstractCalibratedCPPTree` for individuals with an arbitrary `lifetimeModel` (`weibullLifetime`, `gammaLifetime` or `expLifetime`) and a constant birth rate `lambda` or `reproductiveNumber`.
+- `CladeArrangement` arranges the maximal calibrated clades among the free lineages, then each clade is simulated recursively.
+- `ConditionedMRCAPrior` takes an array of `calibration(taxa, upper, lower)` and samples the calibrated ages jointly, respecting nested and overlapping clades, with coverage `p` (default 0.9).
+- `UniformMRCA` and `OffsetExponentialMRCA` sample each calibration age independently, and `toArray` collects them into a `CalibrationArray`.
+- `TruncatedLogNormal` is a LogNormal truncated to (0, max].
 
 ### calibratedcpp-lphy-studio
 
@@ -126,11 +132,13 @@ Calibrations can be viewed as calibration taxa names and the sampled ages.
 
 ### calibratedcpp-lphybeast
 
-This subproject is converting Lphy simulators to XMLs for BEAST3 running:
-- Construct BirthDeathSkylineModel with birth death parameters and conditions on the origin of the tree. The birth and death rates are SkylineParameter, which allow users to specify how times varies. Default false as BEAST3 model, users can manually change the XML to turn them on.
-- For calibrations sourced from `ConditionedMRCAPrior`, the default is to build a single joint `CalibrationPrior` (preserving the nested/overlap calibration structure — LogNormal at each disjoint root, Beta on overlapping child/parent ratios, truncated LogNormal on nested non-overlapping children). Pass `-MRCAPrior` to `convert`/`run` to instead build one independent, per-clade `MRCAPrior(Uniform(lower,upper))` (no joint structure).
-- `conditionOnCalibrations` on `CalibratedBirthDeathSkylineModel`/`CalibratedAgeDependentBirthDeathModel` defaults to `true` iff calibrations are provided. Pass `-conditionOnCalibrations true|false` to `convert`/`run` to override it, instead of hand-editing the output XML.
-- Priors on multi-epoch skyline rates are converted as written in the LPhy script. For a Markov chain prior across epochs (each epoch Gamma-distributed with mean equal to the previous one), draw the rate from `ExpMarkovChain`, e.g. `lambda ~ ExpMarkovChain(initialMean=1.5, n=3);` as in `calibratedBDSky_multiEpoch.lphy`, which lphybeast maps to a `MarkovChainDistribution`; `replicates=n` draws from LogNormal etc. stay IID.
+This subproject converts the calibratedcpp-lphy generators to BEAST3 XML:
+- `CPPToBEAST`, `CalibratedCPPToBEAST` and `CalibratedSkylineCPPToBEAST` map `CPP`, `CalibratedCPP` and `CalibratedBirthDeathSkylineTree` to `CalibratedBirthDeathSkylineModel`. Rates become `SkylineParameter`s (with `changeTimes` and `timesAreAges=true` for the skyline tree).
+- `CalibratedAgeDependentExtinctionCPPToBEAST` maps `CalibratedAgeDependentExtinctionTree` to `CalibratedAgeDependentExtinctionModel`, with the lifetime model converted to a BEAST `Weibull`, `Gamma` or `Exponential`. If `reproductiveNumber` is used, `birthRate = R0 / mean(lifetime)` is written as a fixed value.
+- `conditionOnRoot` is `true` when there is a root calibration (or a `rootAge` without calibrations). Otherwise the simulated stem age is set as the `origin`. `conditionOnCalibrations` defaults to `true` iff calibrations are provided. For `CalibratedCPP` it can be overridden with `-conditionOnCalibrations true|false` on `convert`/`run`.
+- Calibrations from `ConditionedMRCAPrior` become one joint `CalibrationPrior` (one `CalibrationCladePrior` per clade, same bounds and coverage), preserving the nested/overlap structure.
+- Calibrations from `UniformMRCA` / `OffsetExponentialMRCA` (via `toArray`) become independent per-clade `MRCAPrior`s with `Uniform(lower, upper)` / `OffsetReal(offset, Exponential(mean))`, handled by `UniformMRCAToBEAST` and `OffsetExponentialMRCAToBEAST`.
+- Priors on multi-epoch skyline rates are converted as written in the LPhy script. For a Markov chain prior across epochs, use `ExpMarkovChain`, e.g. `lambda ~ ExpMarkovChain(initialMean=1.5, n=3);` as in `calibratedBDSky_multiEpoch.lphy`, which maps to a `MarkovChainDistribution`. Draws with `replicates=n` stay i.i.d.
 
 ### calibratedcpp-lphybeast-launcher
 
