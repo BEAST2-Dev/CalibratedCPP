@@ -57,7 +57,7 @@
         <beast.version>2.8.0-beta7</beast.version>
         <beast.labs.version>2.1.0-beta2</beast.labs.version>
         <substmodels.version>1.3.2</substmodels.version>
-        <beast.orc.version>1.3.1</beast.orc.version>
+        <beast.orc.version>1.3.2</beast.orc.version>
         <junit.version>5.10.2</junit.version>
         <hipparchus.version>4.0.1</hipparchus.version>
         <jtransforms.version>3.1</jtransforms.version>
