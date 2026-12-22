@@ -5,7 +5,7 @@ out/
 .idea
 calibratedcpp-beast/META-INF/
 *.iml
-*/target
+target/
 **/.flattened-pom.xml
 
 ### Eclipse ###
@@ -43,7 +43,3 @@ bin/
 .Rprofile
 .Rhistory
 .Rproj.user
-validation.Rproj
-
-### trees ###
-/calibartedcpp-beast/validation/trees/*

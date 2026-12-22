@@ -160,7 +160,7 @@
             </plugin>
 
             <!-- Run BEAST with calibratedcpp on the module path:
-                 mvn exec:exec -Dbeast.args="src/test/resources/calibratedcpp/examples/b3test/cats_halfAlignment_b3.xml"
+                 mvn exec:exec -Dbeast.args="src/test/resources/calibratedcpp/examples/cats_CBD.xml"
                  mvn exec:exec -Dbeast.module=beast.fx -Dbeast.main=beastfx.app.beauti.Beauti -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>

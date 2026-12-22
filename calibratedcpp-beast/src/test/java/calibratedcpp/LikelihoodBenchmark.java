@@ -18,6 +18,8 @@ import org.openjdk.jmh.runner.RunnerException;
 import org.openjdk.jmh.runner.options.Options;
 import org.openjdk.jmh.runner.options.OptionsBuilder;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -148,16 +150,18 @@ public class LikelihoodBenchmark {
         return cpp.calculateTreeLogLikelihood(tree);
     }
 
-    // Standard main method to launch the benchmark
+    // Standard main method to launch the benchmark. Usage: LikelihoodBenchmark [results.csv]
     public static void main(String[] args) throws Exception {
+        Path output = Path.of(args.length > 0 ? args[0] : "target/benchmark_results.csv").toAbsolutePath();
+        Files.createDirectories(output.getParent());
+
         // the tree has 64 cherries, so the last CPP run calibrates all of them
         Collection<RunResult> results = new ArrayList<>(
                 run("measureCPP", 1, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32, 48, 64));
         results.addAll(run("measureHeledAndDrummond",
                 IntStream.rangeClosed(1, MAX_HELED_AND_DRUMMOND).toArray()));
 
-        ResultFormatFactory.getInstance(ResultFormatType.CSV,
-                "validation/calibratedcpp/heled-and-drummond_validation_and_benchmark/benchmark_results.csv")
+        ResultFormatFactory.getInstance(ResultFormatType.CSV, output.toString())
                 .writeOut(results);
     }
 

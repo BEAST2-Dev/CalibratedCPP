@@ -16,17 +16,17 @@ import java.util.regex.*;
  * Simple benchmark that reads calibration constraints from annotated Newick files.
  * No JMH dependency - just basic timing.
  *
- * Default: reads from validation/phylodata_calibration_forests/
- * Results are written to validation/calibratedcpp/phylodata_calibration_forests/benchmark_results.csv
+ * Reads the given .newick file, or every .newick file in the given directory, and writes
+ * benchmark_results.csv next to them. The calibration forests used in the paper are in
+ * scripts/validation/phylodata_calibration_forests/ of https://github.com/moverwater/CalibratedCPP_data
  *
  * Usage:
- *   java -Xss32m -cp "lib/*:target/classes" calibratedcpp.SimpleConstraintBenchmark [newick-directory] [iterations] [warmup]
+ *   java -Xss32m -cp "lib/*:target/classes" calibratedcpp.SimpleConstraintBenchmark <newick-file-or-directory> [iterations] [warmup]
  *
  * Note: -Xss32m is recommended for large trees (>1000 taxa) to avoid StackOverflowError
  */
 public class SimpleConstraintBenchmark {
 
-    private static final String DEFAULT_CONSTRAINTS_DIR = "validation/calibratedcpp/phylodata_calibration_forests";
     private static final String DEFAULT_RESULTS_FILE = "benchmark_results.csv";
     private static final Pattern ANNOTATION_PATTERN = Pattern.compile("\\[&([^\\]]+)\\]");
     private static final Pattern KEY_VALUE_PATTERN = Pattern.compile("([^=,]+)=([^,\\]]+)");
@@ -34,29 +34,19 @@ public class SimpleConstraintBenchmark {
     public static void main(String[] args) throws Exception {
         int iterations = 100;
         int warmup = 10;
-        Path inputPath = null;
 
-        // Parse arguments - first non-numeric arg is path, rest are iterations/warmup
-        int argIdx = 0;
-        if (args.length > 0 && !args[0].matches("\\d+")) {
-            inputPath = Path.of(args[0]);
-            argIdx = 1;
+        if (args.length == 0) {
+            System.err.println("Usage: SimpleConstraintBenchmark <newick-file-or-directory> [iterations] [warmup]");
+            return;
         }
-        if (args.length > argIdx) {
-            iterations = Integer.parseInt(args[argIdx]);
+        Path inputPath = Path.of(args[0]).toAbsolutePath();
+        if (args.length > 1) {
+            iterations = Integer.parseInt(args[1]);
         }
-        if (args.length > argIdx + 1) {
-            warmup = Integer.parseInt(args[argIdx + 1]);
+        if (args.length > 2) {
+            warmup = Integer.parseInt(args[2]);
         }
 
-        // Use default path if not specified
-        if (inputPath == null) {
-            inputPath = Path.of(DEFAULT_CONSTRAINTS_DIR);
-            if (!Files.exists(inputPath)) {
-                inputPath = Path.of("..", DEFAULT_CONSTRAINTS_DIR);
-            }
-            System.out.println("Using default constraints directory: " + inputPath);
-        }
         List<Path> newickFiles = new ArrayList<>();
 
         if (Files.isDirectory(inputPath)) {

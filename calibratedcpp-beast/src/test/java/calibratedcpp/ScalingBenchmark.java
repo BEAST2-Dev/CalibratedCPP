@@ -16,6 +16,8 @@ import org.openjdk.jmh.runner.Runner;
 import org.openjdk.jmh.runner.options.Options;
 import org.openjdk.jmh.runner.options.OptionsBuilder;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -200,7 +202,11 @@ public class ScalingBenchmark {
 
     // ── Entry point ───────────────────────────────────────────────────────────
 
+    /** Usage: ScalingBenchmark [results.csv] */
     public static void main(String[] args) throws Exception {
+        Path output = Path.of(args.length > 0 ? args[0] : "target/scaling_benchmark.csv").toAbsolutePath();
+        Files.createDirectories(output.getParent());
+
         String[] sizes = IntStream.of(10, 25, 50, 100, 250, 500, 1000, 10000)
                 .mapToObj(String::valueOf).toArray(String[]::new);
 
@@ -208,7 +214,7 @@ public class ScalingBenchmark {
                 .include(ScalingBenchmark.class.getSimpleName())
                 .param("nLeaves", sizes)
                 .resultFormat(ResultFormatType.CSV)
-                .result("validation/calibratedcpp/heled-and-drummond_validation_and_benchmark/scaling_benchmark.csv")
+                .result(output.toString())
                 .build();
 
         new Runner(opt).run();

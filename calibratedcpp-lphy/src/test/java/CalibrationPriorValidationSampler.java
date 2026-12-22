@@ -6,10 +6,13 @@ import lphy.core.model.Value;
 import java.io.BufferedWriter;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * Samples ConditionedMRCAPrior N_SIM times using the calibrations from
- * validation/calibrationprior/test_calibration_prior.xml
+ * scripts/validation/calibration_prior/test_calibration_prior.lphy in
+ * https://github.com/moverwater/CalibratedCPP_data
  * and writes output as a TSV whose columns match the BEAST MCMC log
  * (mrca.clade1 … mrca.clade10).
  *
@@ -18,7 +21,8 @@ import java.io.IOException;
  *     -Dexec.mainClass=CalibrationPriorValidationSampler \
  *     -Dexec.classpathScope=test
  *
- * Then run calibration_prior_comparison.R to visualise.
+ * The output path is the optional first argument (default target/lphy_wsim.tsv).
+ * calibration_prior_comparison.py in the same folder of that repository plots the comparison.
  */
 public class CalibrationPriorValidationSampler {
 
@@ -50,9 +54,12 @@ public class CalibrationPriorValidationSampler {
         "mrca.clade3", "mrca.clade4"
     };
 
-    private static final String OUTPUT = "../validation/calibrationprior/lphy_wsim.tsv";
+    private static final String DEFAULT_OUTPUT = "target/lphy_wsim.tsv";
 
     public static void main(String[] args) throws IOException {
+        Path output = Path.of(args.length > 0 ? args[0] : DEFAULT_OUTPUT).toAbsolutePath();
+        Files.createDirectories(output.getParent());
+
         int N = TAXA.length;
         Calibration[] specs = new Calibration[N];
         for (int i = 0; i < N; i++) {
@@ -83,8 +90,8 @@ public class CalibrationPriorValidationSampler {
             System.out.printf("  %-15s: %.4f%n", COL_NAMES[i], (double) count / N_SIM);
         }
 
-        writeTsv(wsim, N, OUTPUT);
-        System.out.println("Written: " + OUTPUT);
+        writeTsv(wsim, N, output.toString());
+        System.out.println("Written: " + output);
     }
 
     private static void writeTsv(double[][] wsim, int N, String path) throws IOException {

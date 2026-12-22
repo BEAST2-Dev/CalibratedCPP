@@ -5,9 +5,6 @@ import beast.base.evolution.speciation.CalibrationPoint;
 import beast.base.inference.distribution.ParametricDistribution;
 import beast.base.inference.distribution.Uniform;
 
-import java.io.FileWriter;
-import java.io.IOException;
-import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -420,35 +417,19 @@ public class CalibratedCoalescentPointProcessTest {
         for (int i = 1; i <= 100; i++) {
             logNFactorial += Math.log(i);
         }
-        try (PrintWriter writer = new PrintWriter(new FileWriter("../validation/calibratedcpp/heled-and-drummond_validation_and_benchmark/validation_results.csv"))) {
+        for (int i = 0; i < 41; i++) {
+            double currentBirthRate = 1.0 + (double) i / 10;
 
-            // Write the CSV Header
-            writer.println("Iteration,BirthRate,CPP_LogLikelihood,HeledAndDrummond_LogLikelihood");
+            cppBirthRate.set(currentBirthRate);
+            cpp.updateParameters();
 
-            for (int i = 0; i < 41; i++) {
-                double incr = (double) i / 10;
-                double currentBirthRate = 1.0 + incr;
-                String birthRateValue = String.valueOf(currentBirthRate);
+            hdBirthRate.setValue(currentBirthRate);
 
-                cppBirthRate.set(currentBirthRate);
-                cpp.updateParameters();
+            double cppVal = cpp.calculateTreeLogLikelihood(tree);
+            double heled_and_drummondVal = heled_and_drummond.calculateTreeLogLikelihood(tree) + logNFactorial;
 
-                hdBirthRate.setValue(currentBirthRate);
-
-                double cppVal = cpp.calculateTreeLogLikelihood(tree);
-                double heled_and_drummondVal = heled_and_drummond.calculateTreeLogLikelihood(tree) + logNFactorial;
-
-                // Write the values to the CSV file
-                // Format: Iteration, BirthRate, CPP Val, HD Val
-                writer.printf("%d,%s,%.8f,%.8f%n", i, birthRateValue, cppVal, heled_and_drummondVal);
-
-                assertEquals(cppVal, heled_and_drummondVal, 1e-9,
-                        "Tree Log-Likelihoods do not match for birthRate(" + currentBirthRate + ")");
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-            // Optional: Fail the test if file writing fails
-            throw new RuntimeException("Failed to write to CSV file", e);
+            assertEquals(cppVal, heled_and_drummondVal, 1e-9,
+                    "Tree Log-Likelihoods do not match for birthRate(" + currentBirthRate + ")");
         }
     }
 }

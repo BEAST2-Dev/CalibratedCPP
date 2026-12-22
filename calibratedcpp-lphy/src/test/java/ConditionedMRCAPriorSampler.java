@@ -14,7 +14,7 @@ import java.io.IOException;
  * Run this first, then run compare_distributions.R to visualise the overlap.
  *
  * Usage: run main() directly from IDE, or via maven exec:java.
- * Output: validation/calibrationprior/java_wsim.csv
+ * Output: calibratedcpp-lphy/src/test/java/javaResults.csv
  */
 public class ConditionedMRCAPriorSampler {
 
