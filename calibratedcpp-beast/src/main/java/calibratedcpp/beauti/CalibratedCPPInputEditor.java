@@ -373,6 +373,8 @@ public abstract class CalibratedCPPInputEditor extends TreeDistributionInputEdit
                 CladeBounds.store(doc, entry.label, partition, entry.lower, entry.upper);
             }
         }
+        // Must precede sync(): the scrub decides the clock-rate estimate flag from the wrapper's children.
+        CalibrationClockConnector.refreshWrappers(doc, partition, model.calibrationsInput.get());
         if (originRb != null) originRb.setDisable(hasFullTreeCalibration());
         sync();
     }
